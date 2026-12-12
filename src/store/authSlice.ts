@@ -4,6 +4,7 @@ import type { User } from '../types';
 
 export interface AuthState {
   logoutReason?: 'expired' | 'disabled';
+  subscriptionBlocked?: boolean;
   user: User | null;
   token: string | null;
 }
@@ -29,6 +30,7 @@ const authSlice = createSlice({
       action: PayloadAction<{ user: User; accessToken: string }>
     ) => {
       state.logoutReason = undefined;
+      state.subscriptionBlocked = false;
       state.user = action.payload.user;
       state.token = action.payload.accessToken;
       localStorage.setItem('user', JSON.stringify(action.payload.user));
@@ -42,13 +44,17 @@ const authSlice = createSlice({
     },
     logout: (state, action: PayloadAction<'expired' | 'disabled' | undefined>) => {
       state.logoutReason = action.payload;
+      state.subscriptionBlocked = false;
       state.user = null;
       state.token = null;
       localStorage.removeItem('user');
       localStorage.removeItem('token');
     },
+    setSubscriptionBlocked: (state, action: PayloadAction<boolean>) => {
+      state.subscriptionBlocked = action.payload;
+    },
   },
 });
 
-export const { setCredentials, updateUser, logout } = authSlice.actions;
+export const { setCredentials, updateUser, logout, setSubscriptionBlocked } = authSlice.actions;
 export default authSlice.reducer;

@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { useGetSaaSSubscriptionQuery, useStartSaaSTrialMutation, useGetSaaSPlansQuery, useCreateSaaSPaymentMutation, useVerifySaaSPaymentMutation } from '../store/api';
-import { useSelector } from 'react-redux';
+import { useSelector, useDispatch } from 'react-redux';
 import type { RootState } from '../store';
+import { setSubscriptionBlocked } from '../store/authSlice';
 import { Button } from './ui/Button';
 import { useToast } from './ui/ToastContext';
 import { getErrorMessage } from '../utils/errorUtils';
@@ -11,7 +12,8 @@ interface SaaSBillingGuardProps {
 }
 
 export default function SaaSBillingGuard({ children }: SaaSBillingGuardProps) {
-  const { user } = useSelector((state: RootState) => state.auth);
+  const dispatch = useDispatch();
+  const { user, subscriptionBlocked } = useSelector((state: RootState) => state.auth);
   const { showToast } = useToast();
   
   // Only apply guard if user is associated with a workspace (not SUPER_ADMIN on their own dashboard)
@@ -37,6 +39,7 @@ export default function SaaSBillingGuard({ children }: SaaSBillingGuardProps) {
 
   const [showWelcomeModal, setShowWelcomeModal] = useState(false);
   const [showExpiredModal, setShowExpiredModal] = useState(false);
+  const [activePlanId, setActivePlanId] = useState<string | null>(null);
   
   // Helper to load Razorpay script
   const loadRazorpay = (): Promise<boolean> => {
@@ -54,24 +57,31 @@ export default function SaaSBillingGuard({ children }: SaaSBillingGuardProps) {
   };
 
   useEffect(() => {
-    if (isSuperAdmin || isSubLoading) return;
+    if (isSuperAdmin) return;
+
+    if (subscriptionBlocked || subscription?.status === 'EXPIRED') {
+      // Trial or Subscription expired (or API returned 403 SUBSCRIPTION_EXPIRED)
+      setShowExpiredModal(true);
+      setShowWelcomeModal(false);
+      return;
+    }
+
+    if (isSubLoading) return;
 
     if (!subscription && !subError) {
       // No subscription found at all -> Brand new signup
       setShowWelcomeModal(true);
-    } else if (subscription?.status === 'EXPIRED') {
-      // Trial or Subscription expired
-      setShowExpiredModal(true);
     } else {
       setShowWelcomeModal(false);
       setShowExpiredModal(false);
     }
-  }, [subscription, isSubLoading, isSuperAdmin, subError]);
+  }, [subscription, isSubLoading, isSuperAdmin, subError, subscriptionBlocked]);
 
   const handleStartTrial = async () => {
     if (!user?.workspaceId) return;
     try {
       await startTrial({ workspaceId: user.workspaceId, days: 7 }).unwrap();
+      dispatch(setSubscriptionBlocked(false));
       setShowWelcomeModal(false);
       showToast('Free trial started!', 'success');
     } catch (error) {
@@ -81,18 +91,20 @@ export default function SaaSBillingGuard({ children }: SaaSBillingGuardProps) {
   };
 
   const handlePayNow = async (plan: any) => {
-    if (!user?.workspaceId || !plan) {
+    if (!user?.workspaceId || !plan?.id) {
       showToast('Please select a valid plan.', 'error');
       return;
     }
 
-    const res = await loadRazorpay();
-    if (!res) {
-      showToast('Razorpay SDK failed to load. Are you online?', 'error');
-      return;
-    }
-
+    setActivePlanId(plan.id);
     try {
+      const res = await loadRazorpay();
+      if (!res) {
+        showToast('Razorpay SDK failed to load. Are you online?', 'error');
+        setActivePlanId(null);
+        return;
+      }
+
       const orderData = await createPayment({
         workspaceId: user.workspaceId,
         saasPlanId: plan.id,
@@ -105,6 +117,9 @@ export default function SaaSBillingGuard({ children }: SaaSBillingGuardProps) {
         name: 'StudyFlow',
         description: `SaaS Subscription: ${orderData.planName}`,
         order_id: orderData.orderId,
+        modal: {
+          ondismiss: () => setActivePlanId(null),
+        },
         handler: async function (response: any) {
           try {
             await verifyPayment({
@@ -118,12 +133,15 @@ export default function SaaSBillingGuard({ children }: SaaSBillingGuardProps) {
             }).unwrap();
             
             // On success, hide modals
+            dispatch(setSubscriptionBlocked(false));
             setShowWelcomeModal(false);
             setShowExpiredModal(false);
             showToast('Subscription active!', 'success');
           } catch (err) {
             console.error('Verification failed', err);
             showToast('Payment verification failed. Please contact support.', 'error');
+          } finally {
+            setActivePlanId(null);
           }
         },
         prefill: {
@@ -140,6 +158,7 @@ export default function SaaSBillingGuard({ children }: SaaSBillingGuardProps) {
     } catch (err) {
       console.error('Error creating payment:', err);
       showToast(getErrorMessage(err, 'Failed to initiate payment. Please try again.'), 'error');
+      setActivePlanId(null);
     }
   };
 
@@ -158,20 +177,82 @@ export default function SaaSBillingGuard({ children }: SaaSBillingGuardProps) {
       </div>
 
       {showWelcomeModal && (
-        <div style={{ position: 'fixed', inset: 0, zIndex: 999999, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.6)' }}>
-          <div style={{ background: 'white', padding: '3rem', borderRadius: '16px', maxWidth: '500px', width: '100%', textAlign: 'center', boxShadow: '0 25px 50px -12px rgba(0,0,0,0.25)' }}>
-            <h2 style={{ fontSize: '1.75rem', fontWeight: 800, marginBottom: '1rem', color: '#0f172a' }}>Welcome to StudyFlow!</h2>
-            <p style={{ color: '#475569', marginBottom: '2rem', fontSize: '1.1rem', lineHeight: 1.5 }}>
-              Ready to supercharge your library management? You can start with a 7-day completely free trial, no credit card required.
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 1000,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '1rem',
+            background: 'rgba(15, 23, 42, 0.72)',
+            backdropFilter: 'blur(6px)',
+          }}
+        >
+          <div
+            style={{
+              background: '#ffffff',
+              padding: '2.5rem 2rem',
+              borderRadius: '20px',
+              maxWidth: '480px',
+              width: '100%',
+              maxHeight: '90vh',
+              overflowY: 'auto',
+              textAlign: 'center',
+              border: '1px solid #e2e8f0',
+              boxShadow: '0 25px 50px -12px rgba(15, 23, 42, 0.35)',
+            }}
+          >
+            <div
+              style={{
+                width: '56px',
+                height: '56px',
+                margin: '0 auto 1.25rem',
+                borderRadius: '16px',
+                background: 'linear-gradient(135deg, #e0f2fe 0%, #bae6fd 100%)',
+                color: '#0284c7',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontSize: '1.5rem',
+                fontWeight: 700,
+              }}
+            >
+              ✦
+            </div>
+            <h2 style={{ fontSize: '1.625rem', fontWeight: 800, margin: '0 0 0.75rem', color: '#0f172a', letterSpacing: '-0.02em' }}>
+              Welcome to StudyFlow
+            </h2>
+            <p style={{ color: '#475569', margin: '0 0 1.75rem', fontSize: '0.975rem', lineHeight: 1.6 }}>
+              Start managing your library, seats, and students effortlessly with a 7-day free trial — no credit card required.
             </p>
-            
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-              <Button variant="primary" onClick={handleStartTrial} disabled={isStartingTrial || isCreatingPayment} style={{ padding: '1rem', fontSize: '1.1rem' }}>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+              <Button
+                variant="primary"
+                onClick={handleStartTrial}
+                disabled={isStartingTrial || isCreatingPayment}
+                style={{ padding: '0.875rem 1.25rem', fontSize: '1rem', fontWeight: 600, borderRadius: '12px' }}
+              >
                 {isStartingTrial ? 'Starting Trial...' : 'Start 7-Day Free Trial'}
               </Button>
               {plans.length > 0 && (
-                <Button variant="outline" disabled={isStartingTrial || isCreatingPayment} onClick={() => handlePayNow(plans[0])} style={{ padding: '1rem', fontSize: '1.1rem', color: '#0ea5e9', borderColor: '#0ea5e9' }}>
-                  {isCreatingPayment ? 'Loading...' : `Pay & Get 7 Days Free (Cancel Anytime)`}
+                <Button
+                  variant="outline"
+                  disabled={isStartingTrial || isCreatingPayment}
+                  onClick={() => handlePayNow(plans[0])}
+                  style={{
+                    padding: '0.875rem 1.25rem',
+                    fontSize: '0.95rem',
+                    fontWeight: 600,
+                    borderRadius: '12px',
+                    color: '#0284c7',
+                    borderColor: '#bae6fd',
+                    background: '#f0f9ff',
+                  }}
+                >
+                  {isCreatingPayment ? 'Loading...' : 'Pay & Get 7 Days Free (Cancel Anytime)'}
                 </Button>
               )}
             </div>
@@ -180,32 +261,154 @@ export default function SaaSBillingGuard({ children }: SaaSBillingGuardProps) {
       )}
 
       {showExpiredModal && (
-        <div style={{ position: 'fixed', inset: 0, zIndex: 999999, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(15, 23, 42, 0.9)' }}>
-          <div style={{ background: 'white', padding: '3rem', borderRadius: '16px', maxWidth: '900px', width: '100%', textAlign: 'center' }}>
-            <h2 style={{ fontSize: '2rem', fontWeight: 800, marginBottom: '1rem', color: '#ef4444' }}>Your Trial Has Expired</h2>
-            <p style={{ color: '#475569', marginBottom: '2.5rem', fontSize: '1.1rem' }}>
-              We hope you loved using StudyFlow! Please purchase a plan to continue accessing your library data and managing your students.
-            </p>
-            
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '1.5rem', textAlign: 'left' }}>
-              {plans.map((plan: any) => (
-                <div key={plan.id} style={{ border: '2px solid #e2e8f0', borderRadius: '12px', padding: '1.5rem', display: 'flex', flexDirection: 'column' }}>
-                  <h3 style={{ fontSize: '1.25rem', margin: '0 0 0.5rem 0', color: '#0f172a' }}>{plan.name}</h3>
-                  <div style={{ fontSize: '1.75rem', fontWeight: 800, color: '#0ea5e9', marginBottom: '1rem' }}>₹{plan.price}<span style={{fontSize:'1rem', color:'#64748b'}}>/mo</span></div>
-                  <ul style={{ listStyle: 'none', padding: 0, margin: '0 0 1.5rem 0', flexGrow: 1 }}>
-                    {plan.features?.map((f: string, idx: number) => (
-                      <li key={idx} style={{ marginBottom: '0.5rem', fontSize: '0.9rem', color: '#475569' }}>✓ {f}</li>
-                    ))}
-                  </ul>
-                  <Button variant="primary" fullWidth disabled={isCreatingPayment} onClick={() => handlePayNow(plan)}>
-                    {isCreatingPayment ? 'Loading...' : 'Choose Plan'}
-                  </Button>
-                </div>
-              ))}
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 1000,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '1rem',
+            background: 'rgba(15, 23, 42, 0.78)',
+            backdropFilter: 'blur(8px)',
+          }}
+        >
+          <div
+            style={{
+              background: '#ffffff',
+              padding: '2.25rem 2rem',
+              borderRadius: '20px',
+              maxWidth: '920px',
+              width: '100%',
+              maxHeight: '90vh',
+              overflowY: 'auto',
+              textAlign: 'center',
+              border: '1px solid #e2e8f0',
+              boxShadow: '0 25px 50px -12px rgba(15, 23, 42, 0.4)',
+            }}
+          >
+            <div
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.5rem',
+                padding: '0.375rem 0.875rem',
+                borderRadius: '9999px',
+                background: '#fef2f2',
+                color: '#dc2626',
+                fontSize: '0.8rem',
+                fontWeight: 700,
+                letterSpacing: '0.03em',
+                textTransform: 'uppercase',
+                marginBottom: '1rem',
+                border: '1px solid #fecaca',
+              }}
+            >
+              Subscription Expired
             </div>
-            
+
+            <h2 style={{ fontSize: '1.75rem', fontWeight: 800, margin: '0 0 0.625rem', color: '#0f172a', letterSpacing: '-0.02em' }}>
+              Renew Your Plan to Continue
+            </h2>
+            <p style={{ color: '#64748b', margin: '0 auto 2rem', fontSize: '0.975rem', maxWidth: '540px', lineHeight: 1.6 }}>
+              Your library access is temporarily paused. Choose a plan below to immediately restore full access to your dashboard, students, and reports.
+            </p>
+
+            <div
+              style={{
+                display: 'flex',
+                gap: '1.25rem',
+                overflowX: 'auto',
+                scrollSnapType: 'x mandatory',
+                paddingTop: '0.75rem',
+                paddingBottom: '0.75rem',
+                textAlign: 'left',
+                WebkitOverflowScrolling: 'touch',
+              }}
+            >
+              {plans.map((plan: any, index: number) => {
+                const isFeatured = plans.length > 1 && index === 1;
+                const isProcessingThisPlan = activePlanId === plan.id && (isCreatingPayment || isVerifyingPayment);
+                return (
+                  <div
+                    key={plan.id}
+                    style={{
+                      position: 'relative',
+                      flex: '0 0 260px',
+                      scrollSnapAlign: 'start',
+                      background: isFeatured ? 'linear-gradient(180deg, #f0f9ff 0%, #ffffff 100%)' : '#ffffff',
+                      border: isFeatured ? '2px solid #0ea5e9' : '1px solid #e2e8f0',
+                      borderRadius: '16px',
+                      padding: '1.5rem',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      boxShadow: isFeatured
+                        ? '0 10px 25px -5px rgba(14, 165, 233, 0.15)'
+                        : '0 1px 3px rgba(15, 23, 42, 0.05)',
+                    }}
+                  >
+                    {isFeatured && (
+                      <span
+                        style={{
+                          position: 'absolute',
+                          top: '-11px',
+                          right: '16px',
+                          background: '#0ea5e9',
+                          color: '#ffffff',
+                          fontSize: '0.7rem',
+                          fontWeight: 700,
+                          padding: '0.2rem 0.6rem',
+                          borderRadius: '9999px',
+                          textTransform: 'uppercase',
+                          letterSpacing: '0.04em',
+                        }}
+                      >
+                        Popular
+                      </span>
+                    )}
+                    <h3 style={{ fontSize: '1.125rem', fontWeight: 700, margin: '0 0 0.5rem', color: '#0f172a' }}>
+                      {plan.name}
+                    </h3>
+                    <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.25rem', marginBottom: '1.25rem' }}>
+                      <span style={{ fontSize: '2rem', fontWeight: 800, color: '#0f172a', letterSpacing: '-0.02em' }}>
+                        ₹{plan.price}
+                      </span>
+                      <span style={{ fontSize: '0.875rem', color: '#64748b', fontWeight: 500 }}>/month</span>
+                    </div>
+                    <ul style={{ listStyle: 'none', padding: 0, margin: '0 0 1.5rem', flexGrow: 1, display: 'flex', flexDirection: 'column', gap: '0.625rem' }}>
+                      {plan.features?.map((f: string, idx: number) => (
+                        <li key={idx} style={{ display: 'flex', alignItems: 'flex-start', gap: '0.5rem', fontSize: '0.875rem', color: '#475569', lineHeight: 1.4 }}>
+                          <span style={{ color: '#10b981', fontWeight: 700, flexShrink: 0 }}>✓</span>
+                          <span>{f}</span>
+                        </li>
+                      ))}
+                    </ul>
+                    <Button
+                      variant="primary"
+                      fullWidth
+                      disabled={activePlanId !== null || isCreatingPayment || isVerifyingPayment}
+                      onClick={() => handlePayNow(plan)}
+                      style={{ borderRadius: '10px', padding: '0.75rem 1rem', fontWeight: 600 }}
+                    >
+                      {isProcessingThisPlan ? 'Processing...' : 'Choose Plan'}
+                    </Button>
+                  </div>
+                );
+              })}
+            </div>
+
             {plans.length === 0 && (
-              <div style={{ padding: '2rem', background: '#f8fafc', borderRadius: '8px' }}>
+              <div
+                style={{
+                  padding: '2rem',
+                  background: '#f8fafc',
+                  borderRadius: '12px',
+                  border: '1px dashed #cbd5e1',
+                  color: '#475569',
+                  fontSize: '0.95rem',
+                }}
+              >
                 No plans available at the moment. Please contact support.
               </div>
             )}

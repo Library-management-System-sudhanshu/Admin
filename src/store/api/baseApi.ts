@@ -1,6 +1,6 @@
 import { createApi, fetchBaseQuery, type BaseQueryFn, type FetchArgs, type FetchBaseQueryError } from '@reduxjs/toolkit/query/react';
 import { API_BASE_URL } from '../../config/api';
-import { logout, type AuthState } from '../authSlice';
+import { logout, setSubscriptionBlocked, type AuthState } from '../authSlice';
 
 const baseQuery = fetchBaseQuery({
   baseUrl: API_BASE_URL,
@@ -21,7 +21,10 @@ const authenticatedQuery: BaseQueryFn<string | FetchArgs, unknown, FetchBaseQuer
   if (requestToken && result.error) {
     const message = (result.error.data as { message?: unknown } | undefined)?.message;
     if (result.error.status === 401) api.dispatch(logout('expired'));
-    if (result.error.status === 403 && typeof message === 'string' && message.includes('disabled')) api.dispatch(logout('disabled'));
+    if (result.error.status === 403 && typeof message === 'string') {
+      if (message.includes('disabled')) api.dispatch(logout('disabled'));
+      if (message.includes('SUBSCRIPTION_EXPIRED')) api.dispatch(setSubscriptionBlocked(true));
+    }
   }
   return result;
 };
