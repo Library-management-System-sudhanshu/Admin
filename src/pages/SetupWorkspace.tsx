@@ -2,6 +2,7 @@ import React, { useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import { useSetupWorkspaceMutation, useUploadImageMutation } from '../store/api';
+import { API_ORIGIN } from '../config/api';
 import { setCredentials } from '../store/authSlice';
 import type { RootState } from '../store';
 import { 
@@ -63,8 +64,7 @@ export default function SetupWorkspace() {
         const res = await uploadImage({ base64 }).unwrap();
         
         // Resolve full URL if server returns a relative path e.g. /uploads/upload_...
-        const baseUrl = (import.meta as any).env.VITE_API_URL || 'http://localhost:3000';
-        const finalUrl = res.url.startsWith('http') ? res.url : `${baseUrl.replace(/\/$/, '')}${res.url}`;
+        const finalUrl = res.url.startsWith('http') ? res.url : `${API_ORIGIN}${res.url}`;
         
         setLogo(finalUrl);
         setUploadSuccess(true);
