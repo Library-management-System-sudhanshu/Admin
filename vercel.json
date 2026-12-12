@@ -1,3 +1,4 @@
+
 {
   "redirects": [
     {
@@ -15,7 +16,7 @@
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://backend-code-topaz.vercel.app/api/:path*"
+      "destination": "https://backend-code-6ddz.onrender.com/api/:path*"
     },
     {
       "source": "/(.*)",
