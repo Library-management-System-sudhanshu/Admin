@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useGetSaaSSubscriptionQuery, useStartSaaSTrialMutation, useGetSaaSPlansQuery, useCreateSaaSPaymentMutation, useVerifySaaSPaymentMutation } from '../store/api';
+import { baseApi } from '../store/api/baseApi';
 import { useSelector, useDispatch } from 'react-redux';
 import type { RootState } from '../store';
 import { setSubscriptionBlocked } from '../store/authSlice';
@@ -82,6 +83,7 @@ export default function SaaSBillingGuard({ children }: SaaSBillingGuardProps) {
     try {
       await startTrial({ workspaceId: user.workspaceId, days: 7 }).unwrap();
       dispatch(setSubscriptionBlocked(false));
+      dispatch(baseApi.util.resetApiState());
       setShowWelcomeModal(false);
       showToast('Free trial started!', 'success');
     } catch (error) {
@@ -132,8 +134,9 @@ export default function SaaSBillingGuard({ children }: SaaSBillingGuardProps) {
               }
             }).unwrap();
             
-            // On success, hide modals
+            // On success, hide modals and reset API cache so all blocked/403 queries refetch immediately
             dispatch(setSubscriptionBlocked(false));
+            dispatch(baseApi.util.resetApiState());
             setShowWelcomeModal(false);
             setShowExpiredModal(false);
             showToast('Subscription active!', 'success');
