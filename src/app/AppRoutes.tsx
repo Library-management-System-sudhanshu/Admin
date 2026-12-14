@@ -6,6 +6,8 @@ import Layout from '../components/Layout';
 import AuthenticatedRoute from '../components/AuthenticatedRoute';
 import UnauthenticatedRoute from '../components/UnauthenticatedRoute';
 import Login from '../pages/Login';
+import ForgotPassword from '../pages/ForgotPassword';
+import ResetPassword from '../pages/ResetPassword';
 import SuperAdminLayout from '../pages/super-admin/SuperAdminLayout';
 import SuperAdminLogin from '../pages/super-admin/SuperAdminLogin';
 import SaaSBillingGuard from '../components/SaaSBillingGuard';
@@ -79,6 +81,8 @@ export default function AppRoutes() {
 
           {/* Auth pages */}
           <Route path="/login" element={<Login />} />
+          <Route path="/forgot-password" element={<ForgotPassword />} />
+          <Route path="/reset-password" element={<ResetPassword />} />
           <Route path="/super-admin/login" element={<SuperAdminLogin />} />
         </Route>
 

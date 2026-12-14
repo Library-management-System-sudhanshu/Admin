@@ -26,7 +26,7 @@ const authenticatedQuery: BaseQueryFn<string | FetchArgs, unknown, FetchBaseQuer
     const waitText =
       retryAfter && Number.isFinite(retryAfter) ? ` Please wait ${retryAfter}s.` : '';
     return {
-      ...result,
+      meta: result.meta,
       error: {
         ...result.error,
         data: {

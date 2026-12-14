@@ -469,16 +469,12 @@ export default function Login() {
                   />
                   <span>Remember me</span>
                 </label>
-                <a 
-                  href="#" 
+                <Link 
+                  to="/forgot-password" 
                   className="forgot-password-link"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    showToast('Please contact Trishul support to reset your workspace password.', 'info');
-                  }}
                 >
                   Forgot Password?
-                </a>
+                </Link>
               </div>
 
               {/* Submit Button */}

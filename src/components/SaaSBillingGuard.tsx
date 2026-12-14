@@ -184,7 +184,7 @@ export default function SaaSBillingGuard({ children }: SaaSBillingGuardProps) {
           style={{
             position: 'fixed',
             inset: 0,
-            zIndex: 1000,
+            zIndex: 9999,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -196,9 +196,9 @@ export default function SaaSBillingGuard({ children }: SaaSBillingGuardProps) {
           <div
             style={{
               background: '#ffffff',
-              padding: '2.5rem 2rem',
+              padding: 'clamp(1.5rem, 4vw, 2.5rem) clamp(1.25rem, 4vw, 2rem)',
               borderRadius: '20px',
-              maxWidth: '480px',
+              maxWidth: '460px',
               width: '100%',
               maxHeight: '90vh',
               overflowY: 'auto',
@@ -231,9 +231,10 @@ export default function SaaSBillingGuard({ children }: SaaSBillingGuardProps) {
               Start managing your library, seats, and students effortlessly with a 7-day free trial — no credit card required.
             </p>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', width: '100%' }}>
               <Button
                 variant="primary"
+                fullWidth
                 onClick={handleStartTrial}
                 disabled={isStartingTrial || isCreatingPayment}
                 style={{ padding: '0.875rem 1.25rem', fontSize: '1rem', fontWeight: 600, borderRadius: '12px' }}
@@ -243,6 +244,7 @@ export default function SaaSBillingGuard({ children }: SaaSBillingGuardProps) {
               {plans.length > 0 && (
                 <Button
                   variant="outline"
+                  fullWidth
                   disabled={isStartingTrial || isCreatingPayment}
                   onClick={() => handlePayNow(plans[0])}
                   style={{
@@ -268,7 +270,7 @@ export default function SaaSBillingGuard({ children }: SaaSBillingGuardProps) {
           style={{
             position: 'fixed',
             inset: 0,
-            zIndex: 1000,
+            zIndex: 9999,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -280,9 +282,9 @@ export default function SaaSBillingGuard({ children }: SaaSBillingGuardProps) {
           <div
             style={{
               background: '#ffffff',
-              padding: '2.25rem 2rem',
+              padding: 'clamp(1.5rem, 4vw, 2.25rem) clamp(1.25rem, 4vw, 2rem)',
               borderRadius: '20px',
-              maxWidth: '920px',
+              maxWidth: plans.length <= 1 ? '460px' : plans.length === 2 ? '680px' : '960px',
               width: '100%',
               maxHeight: '90vh',
               overflowY: 'auto',
@@ -314,92 +316,91 @@ export default function SaaSBillingGuard({ children }: SaaSBillingGuardProps) {
             <h2 style={{ fontSize: '1.75rem', fontWeight: 800, margin: '0 0 0.625rem', color: '#0f172a', letterSpacing: '-0.02em' }}>
               Renew Your Plan to Continue
             </h2>
-            <p style={{ color: '#64748b', margin: '0 auto 2rem', fontSize: '0.975rem', maxWidth: '540px', lineHeight: 1.6 }}>
+            <p style={{ color: '#64748b', margin: '0 auto 1.75rem', fontSize: '0.975rem', maxWidth: '540px', lineHeight: 1.6 }}>
               Your library access is temporarily paused. Choose a plan below to immediately restore full access to your dashboard, students, and reports.
             </p>
 
-            <div
-              style={{
-                display: 'flex',
-                gap: '1.25rem',
-                overflowX: 'auto',
-                scrollSnapType: 'x mandatory',
-                paddingTop: '0.75rem',
-                paddingBottom: '0.75rem',
-                textAlign: 'left',
-                WebkitOverflowScrolling: 'touch',
-              }}
-            >
-              {plans.map((plan: any, index: number) => {
-                const isFeatured = plans.length > 1 && index === 1;
-                const isProcessingThisPlan = activePlanId === plan.id && (isCreatingPayment || isVerifyingPayment);
-                return (
-                  <div
-                    key={plan.id}
-                    style={{
-                      position: 'relative',
-                      flex: '0 0 260px',
-                      scrollSnapAlign: 'start',
-                      background: isFeatured ? 'linear-gradient(180deg, #f0f9ff 0%, #ffffff 100%)' : '#ffffff',
-                      border: isFeatured ? '2px solid #0ea5e9' : '1px solid #e2e8f0',
-                      borderRadius: '16px',
-                      padding: '1.5rem',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      boxShadow: isFeatured
-                        ? '0 10px 25px -5px rgba(14, 165, 233, 0.15)'
-                        : '0 1px 3px rgba(15, 23, 42, 0.05)',
-                    }}
-                  >
-                    {isFeatured && (
-                      <span
-                        style={{
-                          position: 'absolute',
-                          top: '-11px',
-                          right: '16px',
-                          background: '#0ea5e9',
-                          color: '#ffffff',
-                          fontSize: '0.7rem',
-                          fontWeight: 700,
-                          padding: '0.2rem 0.6rem',
-                          borderRadius: '9999px',
-                          textTransform: 'uppercase',
-                          letterSpacing: '0.04em',
-                        }}
-                      >
-                        Popular
-                      </span>
-                    )}
-                    <h3 style={{ fontSize: '1.125rem', fontWeight: 700, margin: '0 0 0.5rem', color: '#0f172a' }}>
-                      {plan.name}
-                    </h3>
-                    <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.25rem', marginBottom: '1.25rem' }}>
-                      <span style={{ fontSize: '2rem', fontWeight: 800, color: '#0f172a', letterSpacing: '-0.02em' }}>
-                        ₹{plan.price}
-                      </span>
-                      <span style={{ fontSize: '0.875rem', color: '#64748b', fontWeight: 500 }}>/month</span>
-                    </div>
-                    <ul style={{ listStyle: 'none', padding: 0, margin: '0 0 1.5rem', flexGrow: 1, display: 'flex', flexDirection: 'column', gap: '0.625rem' }}>
-                      {plan.features?.map((f: string, idx: number) => (
-                        <li key={idx} style={{ display: 'flex', alignItems: 'flex-start', gap: '0.5rem', fontSize: '0.875rem', color: '#475569', lineHeight: 1.4 }}>
-                          <span style={{ color: '#10b981', fontWeight: 700, flexShrink: 0 }}>✓</span>
-                          <span>{f}</span>
-                        </li>
-                      ))}
-                    </ul>
-                    <Button
-                      variant="primary"
-                      fullWidth
-                      disabled={activePlanId !== null || isCreatingPayment || isVerifyingPayment}
-                      onClick={() => handlePayNow(plan)}
-                      style={{ borderRadius: '10px', padding: '0.75rem 1rem', fontWeight: 600 }}
+            {plans.length > 0 && (
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
+                  gap: '1.25rem',
+                  alignItems: 'stretch',
+                  paddingTop: '0.875rem',
+                  textAlign: 'left',
+                }}
+              >
+                {plans.map((plan: any, index: number) => {
+                  const isFeatured = plans.length > 1 && index === 1;
+                  const isProcessingThisPlan = activePlanId === plan.id && (isCreatingPayment || isVerifyingPayment);
+                  return (
+                    <div
+                      key={plan.id}
+                      style={{
+                        position: 'relative',
+                        height: '100%',
+                        background: isFeatured ? 'linear-gradient(180deg, #f0f9ff 0%, #ffffff 100%)' : '#ffffff',
+                        border: isFeatured ? '2px solid #0ea5e9' : '1px solid #e2e8f0',
+                        borderRadius: '16px',
+                        padding: '1.5rem',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        boxShadow: isFeatured
+                          ? '0 10px 25px -5px rgba(14, 165, 233, 0.15)'
+                          : '0 1px 3px rgba(15, 23, 42, 0.05)',
+                      }}
                     >
-                      {isProcessingThisPlan ? 'Processing...' : 'Choose Plan'}
-                    </Button>
-                  </div>
-                );
-              })}
-            </div>
+                      {isFeatured && (
+                        <span
+                          style={{
+                            position: 'absolute',
+                            top: '-11px',
+                            right: '16px',
+                            background: '#0ea5e9',
+                            color: '#ffffff',
+                            fontSize: '0.7rem',
+                            fontWeight: 700,
+                            padding: '0.2rem 0.6rem',
+                            borderRadius: '9999px',
+                            textTransform: 'uppercase',
+                            letterSpacing: '0.04em',
+                          }}
+                        >
+                          Popular
+                        </span>
+                      )}
+                      <h3 style={{ fontSize: '1.125rem', fontWeight: 700, margin: '0 0 0.5rem', color: '#0f172a' }}>
+                        {plan.name}
+                      </h3>
+                      <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.25rem', marginBottom: '1.25rem' }}>
+                        <span style={{ fontSize: '2rem', fontWeight: 800, color: '#0f172a', letterSpacing: '-0.02em' }}>
+                          ₹{plan.price}
+                        </span>
+                        <span style={{ fontSize: '0.875rem', color: '#64748b', fontWeight: 500 }}>/month</span>
+                      </div>
+                      <ul style={{ listStyle: 'none', padding: 0, margin: '0 0 1.5rem', flexGrow: 1, display: 'flex', flexDirection: 'column', gap: '0.625rem' }}>
+                        {plan.features?.map((f: string, idx: number) => (
+                          <li key={idx} style={{ display: 'flex', alignItems: 'flex-start', gap: '0.5rem', fontSize: '0.875rem', color: '#475569', lineHeight: 1.4 }}>
+                            <span style={{ color: '#10b981', fontWeight: 700, flexShrink: 0 }}>✓</span>
+                            <span>{f}</span>
+                          </li>
+                        ))}
+                      </ul>
+                      <Button
+                        variant="primary"
+                        fullWidth
+                        disabled={activePlanId !== null || isCreatingPayment || isVerifyingPayment}
+                        onClick={() => handlePayNow(plan)}
+                        style={{ marginTop: 'auto', borderRadius: '10px', padding: '0.75rem 1rem', fontWeight: 600 }}
+                      >
+                        {isProcessingThisPlan ? 'Processing...' : 'Choose Plan'}
+                      </Button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
 
             {plans.length === 0 && (
               <div
