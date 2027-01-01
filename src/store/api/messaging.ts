@@ -22,9 +22,51 @@ export const messagingApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: (_result, error) => error ? [] : ['WhatsAppLogs'],
     }),
+    sendWhatsAppTestMessage: builder.mutation({
+      query: (data: { mobile: string; message: string }) => ({
+        url: 'whatsapp/test-send',
+        method: 'POST',
+        body: data,
+      }),
+      invalidatesTags: (_result, error) => error ? [] : ['WhatsAppLogs'],
+    }),
     getWhatsAppLogs: builder.query({
       query: () => 'whatsapp/logs',
       providesTags: ['WhatsAppLogs'],
+    }),
+    getWhatsAppQrSession: builder.query({
+      query: () => 'whatsapp/qr/session',
+      providesTags: ['WhatsAppQrSession'],
+    }),
+    createWhatsAppQrSession: builder.mutation({
+      query: () => ({
+        url: 'whatsapp/qr/session',
+        method: 'POST',
+      }),
+      invalidatesTags: (_result, error) => (error ? [] : ['WhatsAppQrSession']),
+    }),
+    deleteWhatsAppQrSession: builder.mutation({
+      query: () => ({
+        url: 'whatsapp/qr/session',
+        method: 'DELETE',
+      }),
+      invalidatesTags: (_result, error) => (error ? [] : ['WhatsAppQrSession']),
+    }),
+    updateWhatsAppConnectionMode: builder.mutation({
+      query: (connectionMode: 'QR_BETA' | 'OFFICIAL_API') => ({
+        url: 'whatsapp/qr/mode',
+        method: 'PATCH',
+        body: { connectionMode },
+      }),
+      invalidatesTags: (_result, error) => (error ? [] : ['WhatsAppQrSession']),
+    }),
+    sendWhatsAppQrMessage: builder.mutation({
+      query: (data: { mobile: string; message: string }) => ({
+        url: 'whatsapp/qr/send',
+        method: 'POST',
+        body: data,
+      }),
+      invalidatesTags: (_result, error) => (error ? [] : ['WhatsAppLogs']),
     }),
     sendSmsBroadcast: builder.mutation({
       query: (data) => ({
@@ -81,7 +123,13 @@ export const {
   useGetWhatsAppTemplatesQuery,
   useCreateWhatsAppTemplateMutation,
   useSendWhatsAppBroadcastMutation,
+  useSendWhatsAppTestMessageMutation,
   useGetWhatsAppLogsQuery,
+  useGetWhatsAppQrSessionQuery,
+  useCreateWhatsAppQrSessionMutation,
+  useDeleteWhatsAppQrSessionMutation,
+  useUpdateWhatsAppConnectionModeMutation,
+  useSendWhatsAppQrMessageMutation,
   useSendSmsBroadcastMutation,
   useGetSmsLogsQuery,
   useSendEmailBroadcastMutation,

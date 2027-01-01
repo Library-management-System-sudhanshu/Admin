@@ -478,7 +478,7 @@ export const AllocateSeatModal: React.FC<AllocateSeatModalProps> = ({
           }
 
           const options = {
-            key: import.meta.env.VITE_RAZORPAY_KEY_ID || 'rzp_test_T9hh97PsK4bGuG',
+            key: import.meta.env.VITE_RAZORPAY_KEY_ID,
             amount: paymentResult.razorpayOrder.amount,
             currency: paymentResult.razorpayOrder.currency,
             name: user?.workspace?.name || 'N/A',

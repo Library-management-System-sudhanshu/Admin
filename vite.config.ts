@@ -4,23 +4,29 @@ import react from '@vitejs/plugin-react'
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
+  const apiUrl = env.VITE_API_URL?.trim();
+
   return {
     plugins: [react()],
+    define: {
+      __VITE_API_URL__: JSON.stringify(apiUrl || ''),
+    },
     server: {
       allowedHosts: true,
-      proxy: {
-        '/api': {
-          target: env.VITE_API_URL || 'https://api.trishulindustries.online',
-          changeOrigin: true,
-          secure: false,
-        },
-        '/uploads': {
-          target: env.VITE_API_URL || 'https://api.trishulindustries.online',
-          changeOrigin: true,
-          secure: false,
-        }
-      }
-    }
+      proxy: apiUrl
+        ? {
+            '/api': {
+              target: apiUrl,
+              changeOrigin: true,
+              secure: true,
+            },
+            '/uploads': {
+              target: apiUrl,
+              changeOrigin: true,
+              secure: true,
+            },
+          }
+        : undefined,
+    },
   };
 })
-

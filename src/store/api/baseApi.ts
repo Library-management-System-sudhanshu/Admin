@@ -66,6 +66,7 @@ export const baseApi = createApi({
     'Complaints',
     'WhatsAppLogs',
     'WhatsAppTemplates',
+    'WhatsAppQrSession',
     'Workspaces',
     'Branches',
     'Shifts',

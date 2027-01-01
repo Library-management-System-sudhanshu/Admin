@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { useDispatch } from 'react-redux';
 import { useLoginMutation, useRegisterTenantMutation, useGoogleLoginMutation } from '../store/api';
@@ -20,7 +20,9 @@ export default function Login() {
   const { showToast } = useToast();
   
   // 0 = Sign In, 1 = Register Hall
-  const [tab, setTab] = useState(0); 
+  const [tab, setTab] = useState(() =>
+    new URLSearchParams(location.search).get('tab') === 'register' ? 1 : 0,
+  );
 
   // Form fields
   const [email, setEmail] = useState('');
@@ -38,11 +40,10 @@ export default function Login() {
   const [logo, setLogo] = useState('');
   const [showOptional, setShowOptional] = useState(false);
 
-  // Google Simulator fields
-  const [showGoogleModal, setShowGoogleModal] = useState(false);
   const [showDisabledModal, setShowDisabledModal] = useState(false);
-  const [googleEmail, setGoogleEmail] = useState('');
-  const [googleName, setGoogleName] = useState('');
+  const [isGsiReady, setIsGsiReady] = useState(false);
+  const googleSignInRef = useRef<HTMLDivElement | null>(null);
+  const googleRegisterRef = useRef<HTMLDivElement | null>(null);
 
   // Validation Errors
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -51,8 +52,37 @@ export default function Login() {
   const [registerMutation, { isLoading: isRegisterLoading }] = useRegisterTenantMutation();
   const [googleLogin, { isLoading: isGoogleLoading }] = useGoogleLoginMutation();
 
+  const handleGoogleCredential = useCallback(
+    async (credential: string) => {
+      setError('');
+      try {
+        const res = await googleLogin({ idToken: credential }).unwrap();
+        if (res.user?.role === 'STUDENT') {
+          setError('Access Denied: Student accounts cannot access the Library Admin Portal. Please sign in with an Owner or Staff account.');
+          return;
+        }
+        dispatch(setCredentials(res));
+        if (res.requiresWorkspaceInfo) {
+          navigate('/setup-workspace', { replace: true });
+        } else if (res.user?.role === 'SUPER_ADMIN') {
+          navigate('/super-admin', { replace: true });
+        } else {
+          navigate('/dashboard', { replace: true });
+        }
+      } catch (err: any) {
+        setError(getErrorMessage(err, 'Google Sign-In failed.'));
+      }
+    },
+    [googleLogin, dispatch, navigate],
+  );
+
   useEffect(() => {
     const searchParams = new URLSearchParams(location.search);
+    if (searchParams.get('tab') === 'register') {
+      setTab(1);
+    } else if (searchParams.get('tab') === 'signin') {
+      setTab(0);
+    }
     if (searchParams.get('expired') === 'true') {
       showToast('Session expired. Please log in again.', 'error');
       navigate('/login', { replace: true });
@@ -65,61 +95,82 @@ export default function Login() {
       setError('Access Denied: Student accounts cannot access the Library Admin Portal. Please sign in with an Owner or Staff account.');
       navigate('/login', { replace: true });
     }
+  }, [location.search, showToast, navigate]);
 
+  useEffect(() => {
     // Google Identity Services (GIS) Integration
     const clientId = (import.meta as any).env.VITE_GOOGLE_CLIENT_ID;
-    if (clientId) {
-      const scriptId = 'google-gsi-script';
-      if (!document.getElementById(scriptId)) {
-        const script = document.createElement('script');
-        script.id = scriptId;
-        script.src = 'https://accounts.google.com/gsi/client';
-        script.async = true;
-        script.defer = true;
-        script.onload = () => {
-          if ((window as any).google?.accounts?.id) {
-            (window as any).google.accounts.id.initialize({
-              client_id: clientId,
-              callback: async (response: any) => {
-                if (response.credential) {
-                  try {
-                    const res = await googleLogin({ idToken: response.credential }).unwrap();
-                    if (res.user?.role === 'STUDENT') {
-                      setError('Access Denied: Student accounts cannot access the Library Admin Portal. Please sign in with an Owner or Staff account.');
-                      return;
-                    }
-                    dispatch(setCredentials(res));
-                    if (res.requiresWorkspaceInfo) {
-                      navigate('/setup-workspace', { replace: true });
-                    } else if (res.user?.role === 'SUPER_ADMIN') {
-                      navigate('/super-admin', { replace: true });
-                    } else {
-                      navigate('/dashboard', { replace: true });
-                    }
-                  } catch (err: any) {
-                    setError(getErrorMessage(err, 'Google Sign-In failed.'));
-                  }
-                }
-              }
-            });
-          }
-        };
-        document.body.appendChild(script);
-      }
+    if (!clientId) {
+      setIsGsiReady(false);
+      return;
     }
-  }, [location.search, showToast, navigate, googleLogin, dispatch]);
 
-  const triggerGoogleAuth = () => {
-    const clientId = (import.meta as any).env.VITE_GOOGLE_CLIENT_ID;
-    if (clientId && (window as any).google?.accounts?.id) {
-      (window as any).google.accounts.id.prompt((notification: any) => {
-        if (notification.isNotDisplayed() || notification.isSkippedMoment()) {
-          setShowGoogleModal(true);
-        }
+    const initializeGsi = () => {
+      const googleId = (window as any).google?.accounts?.id;
+      if (!googleId) return;
+      googleId.initialize({
+        client_id: clientId,
+        callback: (response: any) => {
+          if (response?.credential) {
+            void handleGoogleCredential(response.credential);
+          } else {
+            setError('Google Sign-In did not return a valid credential. Please try again.');
+          }
+        },
       });
-    } else {
-      setShowGoogleModal(true);
+      setIsGsiReady(true);
+    };
+
+    if ((window as any).google?.accounts?.id) {
+      initializeGsi();
+      return;
     }
+
+    const scriptId = 'google-gsi-script';
+    let script = document.getElementById(scriptId) as HTMLScriptElement | null;
+    if (!script) {
+      script = document.createElement('script');
+      script.id = scriptId;
+      script.src = 'https://accounts.google.com/gsi/client';
+      script.async = true;
+      script.defer = true;
+      script.onload = initializeGsi;
+      script.onerror = () => {
+        setIsGsiReady(false);
+        setError('Could not load Google Sign-In. Please check your internet connection or ad blocker.');
+      };
+      document.body.appendChild(script);
+    } else {
+      script.addEventListener('load', initializeGsi);
+      return () => script?.removeEventListener('load', initializeGsi);
+    }
+  }, [handleGoogleCredential]);
+
+  useEffect(() => {
+    if (!isGsiReady) return;
+    const googleId = (window as any).google?.accounts?.id;
+    const target = tab === 0 ? googleSignInRef.current : googleRegisterRef.current;
+    if (!googleId || !target) return;
+
+    target.innerHTML = '';
+    googleId.renderButton(target, {
+      theme: 'outline',
+      size: 'large',
+      type: 'standard',
+      text: 'continue_with',
+      shape: 'rectangular',
+      logo_alignment: 'left',
+      width: Math.min(Math.max(target.clientWidth || 320, 240), 400),
+    });
+  }, [isGsiReady, tab]);
+
+  const handleGoogleFallbackClick = () => {
+    const clientId = (import.meta as any).env.VITE_GOOGLE_CLIENT_ID;
+    if (!clientId) {
+      setError('Google Sign-In is not configured for this environment.');
+      return;
+    }
+    setError('Google Sign-In is still loading or blocked by your browser. Please refresh and try again.');
   };
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -144,39 +195,6 @@ export default function Login() {
       } else {
         setError(msg);
       }
-    }
-  };
-
-  const handleGoogleSignIn = async (gEmail: string, gName: string) => {
-    setError('');
-    try {
-      const header = { alg: "HS256", typ: "JWT" };
-      const payload = {
-        email: gEmail,
-        name: gName,
-        sub: `google-sub-${Math.random().toString(36).substr(2, 9)}`
-      };
-
-      const encodedHeader = btoa(unescape(encodeURIComponent(JSON.stringify(header))));
-      const encodedPayload = btoa(unescape(encodeURIComponent(JSON.stringify(payload))));
-      const idToken = `mock-token-${encodedHeader}.${encodedPayload}.signature`;
-
-      const res = await googleLogin({ idToken }).unwrap();
-      if (res.user?.role === 'STUDENT') {
-        setError('Access Denied: Student accounts cannot access the Library Admin Portal. Please sign in with an Owner or Staff account.');
-        return;
-      }
-      dispatch(setCredentials(res));
-
-      if (res.requiresWorkspaceInfo) {
-        navigate('/setup-workspace', { replace: true });
-      } else if (res.user?.role === 'SUPER_ADMIN') {
-        navigate('/super-admin', { replace: true });
-      } else {
-        navigate('/dashboard', { replace: true });
-      }
-    } catch (err: any) {
-      setError(getErrorMessage(err, 'Google authentication failed.'));
     }
   };
 
@@ -505,20 +523,26 @@ export default function Login() {
               </div>
 
               {/* Google Sign In */}
-              <button
-                type="button"
-                className="btn-social-outline"
-                onClick={triggerGoogleAuth}
-                disabled={isGoogleLoading}
-              >
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-                  <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4" />
-                  <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853" />
-                  <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" fill="#FBBC05" />
-                  <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.53 6-4.53z" fill="#EA4335" />
-                </svg>
-                <span>Continue with Google</span>
-              </button>
+              <div style={{ width: '100%', display: 'flex', justifyContent: 'center', minHeight: '44px' }}>
+                {isGsiReady ? (
+                  <div ref={googleSignInRef} style={{ width: '100%', display: 'flex', justifyContent: 'center' }} />
+                ) : (
+                  <button
+                    type="button"
+                    className="btn-social-outline"
+                    onClick={handleGoogleFallbackClick}
+                    disabled={isGoogleLoading}
+                  >
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                      <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4" />
+                      <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853" />
+                      <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" fill="#FBBC05" />
+                      <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.53 6-4.53z" fill="#EA4335" />
+                    </svg>
+                    <span>Continue with Google</span>
+                  </button>
+                )}
+              </div>
             </form>
           ) : (
             /* ================= REGISTER FORM ================= */
@@ -738,20 +762,26 @@ export default function Login() {
               </div>
 
               {/* Google Sign In */}
-              <button
-                type="button"
-                className="btn-social-outline"
-                onClick={triggerGoogleAuth}
-                disabled={isGoogleLoading}
-              >
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-                  <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4" />
-                  <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853" />
-                  <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" fill="#FBBC05" />
-                  <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.53 6-4.53z" fill="#EA4335" />
-                </svg>
-                <span>Continue with Google</span>
-              </button>
+              <div style={{ width: '100%', display: 'flex', justifyContent: 'center', minHeight: '44px' }}>
+                {isGsiReady ? (
+                  <div ref={googleRegisterRef} style={{ width: '100%', display: 'flex', justifyContent: 'center' }} />
+                ) : (
+                  <button
+                    type="button"
+                    className="btn-social-outline"
+                    onClick={handleGoogleFallbackClick}
+                    disabled={isGoogleLoading}
+                  >
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                      <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4" />
+                      <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853" />
+                      <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" fill="#FBBC05" />
+                      <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.53 6-4.53z" fill="#EA4335" />
+                    </svg>
+                    <span>Continue with Google</span>
+                  </button>
+                )}
+              </div>
             </form>
           )}
 
@@ -772,119 +802,6 @@ export default function Login() {
           </div>
         </div>
       </div>
-
-      {/* ================= GOOGLE SIMULATOR MODAL ================= */}
-      {showGoogleModal && (
-        <div style={{
-          position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
-          backgroundColor: 'rgba(15, 23, 42, 0.3)', backdropFilter: 'blur(8px)',
-          display: 'flex', alignItems: 'center', justifyContent: 'center',
-          zIndex: 999999, animation: 'fadeIn 200ms ease-out'
-        }}>
-          <div className="auth-card premium-modal-glass" style={{ width: '100%', maxWidth: '400px', margin: '2rem' }}>
-            <div style={{ textAlign: 'center', marginBottom: '1.5rem' }}>
-              <div style={{
-                width: '40px', height: '40px', borderRadius: '50%', backgroundColor: 'rgba(15, 23, 42, 0.03)',
-                display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 0.75rem auto',
-                border: '1px solid rgba(15, 23, 42, 0.08)'
-              }}>
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-                  <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4" />
-                  <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853" />
-                  <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" fill="#FBBC05" />
-                  <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.53 6-4.53z" fill="#EA4335" />
-                </svg>
-              </div>
-              <h2 className="auth-title" style={{ fontSize: '1.25rem' }}>
-                Google Account Simulator
-              </h2>
-              <p className="auth-subtitle" style={{ fontSize: '0.8rem', marginTop: '0.25rem' }}>
-                Sign in with Google sandbox credentials
-              </p>
-            </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                <span className="widget-label" style={{ fontSize: '0.65rem' }}>Quick Select</span>
-                <button
-                  type="button"
-                  className="simulator-quick-btn"
-                  onClick={() => {
-                    setGoogleEmail('john.doe@gmail.com');
-                    setGoogleName('John Doe');
-                  }}
-                >
-                  <strong>John Doe</strong>
-                  <span>john.doe@gmail.com</span>
-                </button>
-              </div>
-
-              <div className="divider-row" style={{ margin: '0.5rem 0' }}>
-                <div className="divider-line" />
-                <span className="divider-text" style={{ fontSize: '0.65rem' }}>OR ENTER CUSTOM</span>
-                <div className="divider-line" />
-              </div>
-
-              <div className="premium-input-group">
-                <label className="premium-label">Google Email Address</label>
-                <div className="premium-input-wrapper">
-                  <Mail size={16} className="premium-input-icon" />
-                  <input
-                    type="email"
-                    className="premium-input"
-                    placeholder="email@gmail.com"
-                    value={googleEmail}
-                    onChange={(e) => setGoogleEmail(e.target.value.toLowerCase())}
-                  />
-                </div>
-              </div>
-
-              <div className="premium-input-group">
-                <label className="premium-label">Google User Name</label>
-                <div className="premium-input-wrapper">
-                  <User size={16} className="premium-input-icon" />
-                  <input
-                    type="text"
-                    className="premium-input"
-                    placeholder="Your Name"
-                    value={googleName}
-                    onChange={(e) => setGoogleName(e.target.value)}
-                  />
-                </div>
-              </div>
-
-              <div style={{ display: 'flex', gap: '0.75rem', marginTop: '0.5rem' }}>
-                <button 
-                  type="button" 
-                  className="btn-social-outline" 
-                  style={{ flex: 1 }} 
-                  onClick={() => setShowGoogleModal(false)}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  className="btn-primary-gradient"
-                  style={{ flex: 1 }}
-                  disabled={!googleEmail || !googleName || isGoogleLoading}
-                  onClick={() => {
-                    handleGoogleSignIn(googleEmail, googleName);
-                    setShowGoogleModal(false);
-                  }}
-                >
-                  {isGoogleLoading ? (
-                    <svg className="premium-spinner" viewBox="0 0 50 50">
-                      <circle className="premium-spinner-circle" cx="25" cy="25" r="20" fill="none" strokeWidth="5" stroke="currentColor"></circle>
-                    </svg>
-                  ) : (
-                    <span>Log In</span>
-                  )}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* ================= WORKSPACE SUSPENDED MODAL ================= */}
       <Modal

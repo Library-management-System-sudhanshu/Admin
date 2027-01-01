@@ -18,6 +18,7 @@ import { Select } from '../components/ui/Select';
 import { Input } from '../components/ui/Input';
 import { Modal } from '../components/ui/Modal';
 import { AlertTriangle, ShieldAlert, Radio, Volume2, Check, CreditCard } from 'lucide-react';
+import WhatsAppConnectionSettings from '../components/settings/WhatsAppConnectionSettings';
 
 export default function Settings() {
   const { user } = useSelector((state: RootState) => state.auth);
@@ -44,6 +45,8 @@ export default function Settings() {
     const params = new URLSearchParams(window.location.search);
     if (params.get('tab') === 'subscription') {
       setActiveTab(2);
+    } else if (params.get('tab') === 'whatsapp') {
+      setActiveTab(3);
     }
   }, []);
 
@@ -82,7 +85,7 @@ export default function Settings() {
       }).unwrap();
 
       const options = {
-        key: import.meta.env.VITE_RAZORPAY_KEY_ID || 'rzp_test_T9hh97PsK4bGuG',
+        key: import.meta.env.VITE_RAZORPAY_KEY_ID,
         amount: orderData.amount,
         currency: orderData.currency,
         name: 'StudyFlow',
@@ -255,6 +258,7 @@ export default function Settings() {
           <Tab label="Payment Settings" />
           <Tab label="Emergency SOS Broadcast" />
           <Tab label="SaaS Subscription" />
+          <Tab label="WhatsApp Connection" />
         </Tabs>
       </Box>
 
@@ -806,6 +810,11 @@ export default function Settings() {
             </div>
           </div>
         </Box>
+      )}
+
+      {/* WhatsApp Connection Tab (Official API Coming Soon + QR Beta) */}
+      {activeTab === 3 && (
+        <WhatsAppConnectionSettings workspaceId={user?.workspaceId} />
       )}
 
       {/* CONFIRMATION MODAL */}

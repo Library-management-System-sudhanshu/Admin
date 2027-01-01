@@ -5,7 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host",
-    "build": "tsc -b && vite build",
+    "dev:free": "vite --mode free --host",
+    "dev:aws": "vite --mode aws --host",
+    "build": "tsc -b && vite build --mode free",
+    "build:free": "tsc -b && vite build --mode free",
+    "build:aws": "tsc -b && vite build --mode aws",
     "typecheck": "tsc -b",
     "lint": "eslint .",
     "test": "node --test tests/*.test.cjs tests/cache-behavior.cjs",

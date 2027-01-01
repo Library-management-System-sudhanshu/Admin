@@ -3,6 +3,8 @@ import { QueryFeedback } from '../components/feedback/QueryFeedback';
 import {
   useGetWhatsAppTemplatesQuery,
   useCreateWhatsAppTemplateMutation,
+  useSendWhatsAppBroadcastMutation,
+  useSendWhatsAppTestMessageMutation,
   useSendSmsBroadcastMutation,
   useSendEmailBroadcastMutation,
   useGetEmailStatsQuery,
@@ -1541,6 +1543,8 @@ export default function MessagesBroadcast() {
   };
 
   /* ─── Mutations ─── */
+  const [sendWhatsAppBroadcast, { isLoading: isSendingWhatsApp }] = useSendWhatsAppBroadcastMutation();
+  const [sendWhatsAppTestMessage, { isLoading: isSendingWaTest }] = useSendWhatsAppTestMessageMutation();
   const [sendSms, { isLoading: isSendingSms }] = useSendSmsBroadcastMutation();
   const [sendEmail, { isLoading: isSendingEmail }] = useSendEmailBroadcastMutation();
   const [createTemplate, { isLoading: isCreatingTemplate }] = useCreateWhatsAppTemplateMutation();
@@ -1569,6 +1573,8 @@ export default function MessagesBroadcast() {
   /* ─── WhatsApp State ─── */
   const [selectedTemplateId, setSelectedTemplateId] = useState('fee_reminder');
   const [directPhone, setDirectPhone] = useState('');
+  const [testMobile, setTestMobile] = useState('');
+  const [testMessage, setTestMessage] = useState('');
   const [broadcastQueue, setBroadcastQueue] = useState<any[]>([]);
   const [queueIndex, setQueueIndex] = useState(0);
   const [isBroadcastQueueOpen, setIsBroadcastQueueOpen] = useState(false);
@@ -1844,6 +1850,48 @@ export default function MessagesBroadcast() {
     }
   };
 
+  const handleSendWaTest = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    const cleanMobile = testMobile.trim();
+    const cleanMessage = testMessage.trim();
+    if (!cleanMobile) {
+      showToast('Please enter a mobile number for testing.', 'warning');
+      return;
+    }
+    if (!cleanMessage) {
+      showToast('Please enter a test message.', 'warning');
+      return;
+    }
+    try {
+      const res = await sendWhatsAppTestMessage({
+        mobile: cleanMobile,
+        message: cleanMessage,
+      }).unwrap();
+
+      saveLocalBroadcastLog({
+        channel: 'whatsapp',
+        recipient: cleanMobile,
+        recipientName: 'n8n Webhook Test',
+        recipientContact: cleanMobile,
+        message: cleanMessage,
+        status: res?.qrDelivered ? 'SENT' : res?.n8nDispatched ? 'PENDING' : 'FAILED',
+        branchName: (branches && branches[0]?.name) || 'StudyFlow',
+      });
+
+      if (res?.qrDelivered) {
+        showToast('Test message sent via WhatsApp QR session and logged in n8n!', 'success');
+        setTestMessage('');
+      } else if (res?.n8nDispatched) {
+        showToast('Test payload sent to backend and logged in n8n!', 'success');
+        setTestMessage('');
+      } else {
+        showToast(res?.error || 'Backend received request, but n8n webhook failed.', 'warning');
+      }
+    } catch (err: any) {
+      showToast(err?.data?.message || err?.message || 'Test send failed', 'error');
+    }
+  };
+
   const handleSendWaBroadcast = async (e?: React.FormEvent | React.MouseEvent) => {
     e?.preventDefault();
     if (!selectedTemplateId) { showToast('Please select a WhatsApp template.', 'warning'); return; }
@@ -1853,71 +1901,72 @@ export default function MessagesBroadcast() {
       return;
     }
 
-    // Single student selected: open WhatsApp chat directly!
-    if (selectedStudents.length === 1) {
-      const student = selectedStudents[0];
-      const message = getTemplateTextPreview(student);
-      const phone = student.user?.mobile || student.contactMobile;
-      if (!phone) {
-        showToast(`This student (${student.user?.name || student.name || ''}) has no mobile number on file.`, 'warning');
-        return;
+    try {
+      const selectedIds = selectedStudents.map((s: any) => s.id);
+      const res = await sendWhatsAppBroadcast({
+        templateId: selectedTemplateId,
+        customVariables: {
+          amount,
+          dueDate,
+          endDate,
+          seatNumber,
+          holidayDate,
+          resumeDate,
+          reason,
+          message: customMsg,
+          ...customVars,
+        },
+        filters: {
+          branchId: branchId === 'ALL' ? undefined : branchId,
+          shiftId: shiftId === 'ALL' ? undefined : shiftId,
+          status: statusFilter === 'ALL' ? undefined : statusFilter,
+          days: queryDays,
+        },
+        studentIds: selectedIds,
+      }).unwrap();
+
+      const nextSent: Record<string, boolean> = {};
+      saveMultipleLocalBroadcastLogs(
+        selectedStudents.map((student: any) => {
+          nextSent[student.id] = true;
+          const phone = student.user?.mobile || student.contactMobile || 'WhatsApp';
+          const feeInfo = getStudentFeeDetails(student, amount);
+          const expiryInfo = getStudentExpiryDetails(student, dueDate || endDate);
+          const studentSeat = getStudentSeatNumber(student, seatNumber);
+          return {
+            channel: 'whatsapp' as const,
+            recipient: phone,
+            recipientName: student.displayName || student.user?.name || student.name || 'Student',
+            recipientContact: phone,
+            message: getTemplateTextPreview(student),
+            status: res?.qrDelivered ? 'SENT' : res?.n8nDispatched ? 'PENDING' : 'FAILED',
+            branchName: student.branch?.name,
+            seatNumber: studentSeat,
+            feeAmount: feeInfo.amount,
+            dueDate: expiryInfo.formattedDate,
+          };
+        }),
+      );
+      setSentStudentIds((prev) => ({ ...prev, ...nextSent }));
+
+      if (res?.qrDelivered) {
+        showToast(
+          `WhatsApp broadcast (${selectedStudents.length} recipient${selectedStudents.length > 1 ? 's' : ''}) sent via QR session and logged in n8n!`,
+          'success',
+        );
+      } else if (res?.n8nDispatched) {
+        showToast(
+          `WhatsApp request (${selectedStudents.length} recipient${selectedStudents.length > 1 ? 's' : ''}) dispatched via backend to n8n!`,
+          'success',
+        );
+      } else {
+        showToast(
+          res?.error || 'Backend processed request, but n8n webhook did not respond.',
+          'warning',
+        );
       }
-      const ok = openWhatsAppUrl(phone, message);
-      if (ok) {
-        setSentStudentIds((prev) => ({ ...prev, [student.id]: true }));
-        const feeInfo = getStudentFeeDetails(student, amount);
-        const expiryInfo = getStudentExpiryDetails(student, dueDate || endDate);
-        const studentSeat = getStudentSeatNumber(student, seatNumber);
-
-        // Save strictly to local device storage (auto-deletes after 24 hours, no backend logs)
-        saveLocalBroadcastLog({
-          channel: 'whatsapp',
-          recipient: phone,
-          recipientName: student.displayName || student.user?.name || student.name || 'Student',
-          recipientContact: phone,
-          message,
-          status: 'OPENED_WA',
-          branchName: student.branch?.name,
-          seatNumber: studentSeat,
-          feeAmount: feeInfo.amount,
-          dueDate: expiryInfo.formattedDate,
-        });
-
-        showToast(`Opening WhatsApp for ${student.user?.name || phone}...`, 'success');
-      }
-      return;
-    }
-
-    // Multiple students: open first recipient immediately and open sequential queue assistant
-    setBroadcastQueue(selectedStudents);
-    setQueueIndex(0);
-    setIsBroadcastQueueOpen(true);
-
-    const first = selectedStudents[0];
-    const firstPhone = first.user?.mobile || first.contactMobile;
-    if (firstPhone) {
-      const firstMessage = getTemplateTextPreview(first);
-      openWhatsAppUrl(firstPhone, firstMessage);
-      setSentStudentIds((prev) => ({ ...prev, [first.id]: true }));
-      const feeInfo = getStudentFeeDetails(first, amount);
-      const expiryInfo = getStudentExpiryDetails(first, dueDate || endDate);
-      const studentSeat = getStudentSeatNumber(first, seatNumber);
-
-      // Save strictly to local device storage (auto-deletes after 24 hours, no backend logs)
-      saveLocalBroadcastLog({
-        channel: 'whatsapp',
-        recipient: firstPhone,
-        recipientName: first.displayName || first.user?.name || first.name || 'Student',
-        recipientContact: firstPhone,
-        message: firstMessage,
-        status: 'OPENED_WA',
-        branchName: first.branch?.name,
-        seatNumber: studentSeat,
-        feeAmount: feeInfo.amount,
-        dueDate: expiryInfo.formattedDate,
-      });
-
-      showToast(`Opening WhatsApp for 1st recipient: ${first.user?.name || 'Student'}...`, 'success');
+    } catch (err: any) {
+      showToast(err?.data?.message || err?.message || 'WhatsApp broadcast failed', 'error');
     }
   };
 
@@ -2001,7 +2050,14 @@ export default function MessagesBroadcast() {
 
   /* ─── Current channel info ─── */
   const ch = channels.find((c) => c.key === activeChannel)!;
-  const isSending = activeChannel === 'sms' ? isSendingSms : activeChannel === 'email' ? isSendingEmail : false;
+  const isSending =
+    activeChannel === 'whatsapp'
+      ? isSendingWhatsApp
+      : activeChannel === 'sms'
+        ? isSendingSms
+        : activeChannel === 'email'
+          ? isSendingEmail
+          : false;
 
   /* ════════════════════════════════════════════════════════════
      RENDER
@@ -2717,6 +2773,66 @@ export default function MessagesBroadcast() {
             </Card>
 
           </Box>
+
+          {activeChannel === 'whatsapp' && (
+            <Card
+              component="form"
+              onSubmit={handleSendWaTest}
+              sx={{
+                p: 2.5,
+                mb: 3,
+                borderRadius: 3,
+                bgcolor: 'var(--bg-surface)',
+                border: '1px solid var(--border-color)',
+                boxShadow: 'none',
+              }}
+            >
+              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1, mb: 2 }}>
+                <Box>
+                  <Typography variant="subtitle1" sx={{ fontWeight: 700, color: 'var(--text-primary)' }}>
+                    Quick Test Send (Backend → n8n Webhook)
+                  </Typography>
+                  <Typography variant="caption" sx={{ color: 'var(--text-secondary)' }}>
+                    Enter any mobile number and custom message to test the backend → n8n webhook flow (log-only).
+                  </Typography>
+                </Box>
+                <Chip label="Test Mode" size="small" color="info" variant="outlined" />
+              </Box>
+              <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '240px 1fr auto' }, gap: 2, alignItems: 'start' }}>
+                <TextField
+                  label="Mobile Number"
+                  placeholder="e.g. 9876543210"
+                  size="small"
+                  fullWidth
+                  value={testMobile}
+                  onChange={(e) => setTestMobile(e.target.value)}
+                  sx={inputStyle}
+                />
+                <TextField
+                  label="Test Message"
+                  placeholder="Type your test message here..."
+                  size="small"
+                  fullWidth
+                  multiline
+                  minRows={1}
+                  maxRows={4}
+                  value={testMessage}
+                  onChange={(e) => setTestMessage(e.target.value)}
+                  sx={inputStyle}
+                />
+                <Button
+                  type="submit"
+                  variant="primary"
+                  isLoading={isSendingWaTest}
+                  disabled={isSendingWaTest}
+                  style={{ height: '40px', padding: '0 1.25rem', borderRadius: '8px', backgroundColor: '#25D366', borderColor: '#25D366', whiteSpace: 'nowrap' }}
+                >
+                  <Send size={15} />
+                  Send Test
+                </Button>
+              </Box>
+            </Card>
+          )}
 
           {/* ── FULL WIDTH SECTION 1: Target Audience & Expiry Filter ── */}
           <StudentFilterControls

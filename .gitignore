@@ -12,6 +12,14 @@ dist
 dist-ssr
 *.local
 
+# Environment files (never commit env files with real values)
+.env
+.env.*
+!.env.example
+
+# Deployment archives
+*.zip
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

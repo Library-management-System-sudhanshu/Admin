@@ -28,7 +28,7 @@ export default function PlatformSettings() {
   const [allowedDomains, setAllowedDomains] = useState('studyflow.in, localhost');
 
   // Tab 2: Razorpay Payments
-  const [razorpayKeyId, setRazorpayKeyId] = useState('rzp_test_T9hh97PsK4bGuG');
+  const [razorpayKeyId, setRazorpayKeyId] = useState(import.meta.env.VITE_RAZORPAY_KEY_ID || '');
   const [razorpayKeySecret, setRazorpayKeySecret] = useState('aL02SqOqMzSQP7XwCZm9fnfo');
   const [webhookSecret, setWebhookSecret] = useState('whsec_studyflow_secret_key');
   const [currency, setCurrency] = useState('INR');

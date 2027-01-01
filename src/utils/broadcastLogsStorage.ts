@@ -13,7 +13,7 @@ export interface BroadcastLogItem {
   recipientContact?: string;
   message: string;
   subject?: string; // used for email
-  status: 'SENT' | 'OPENED_IN_WHATSAPP' | 'OPENED_WA' | 'DELIVERED' | 'SUCCESS';
+  status: 'SENT' | 'OPENED_IN_WHATSAPP' | 'OPENED_WA' | 'DELIVERED' | 'SUCCESS' | 'PENDING' | 'FAILED';
   sentAt: string; // ISO 8601 string
   expiresAt: string; // ISO 8601 string (sentAt + 24 hours)
   feeAmount?: string;
